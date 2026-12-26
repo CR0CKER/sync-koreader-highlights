@@ -1,6 +1,6 @@
 # Sync KOReader Highlights
 
-Last updated: 2026-10-25 08:44 AM CDT
+Last updated: 2026-12-26 05:04 AM CST
 
 [![CI](https://github.com/CR0CKER/sync-koreader-highlights/actions/workflows/ci.yml/badge.svg)](https://github.com/CR0CKER/sync-koreader-highlights/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/CR0CKER/sync-koreader-highlights)](LICENSE)
@@ -291,7 +291,7 @@ the status you set in KOReader also updates the book's `status::`:
 | KOReader | `status::` |
 |---|---|
 | Reading | `reading` |
-| On hold | `on-hold` (needs a Reading List version with On Hold; older ones hide the book) |
+| On hold | `on-hold` (needs Reading List 0.6.0 or later; older versions hide the book) |
 | Finished | `read` |
 
 Only pages that already have one of the Reading List's `status::` values

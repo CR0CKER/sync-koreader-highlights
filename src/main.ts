@@ -42,7 +42,7 @@ const SETTINGS_SCHEMA: SettingSchemaDesc[] = [
   {
     key: 'syncReadingStatus',
     title: 'Sync reading status',
-    description: 'Update the status:: of books in the Reading List plugin from KOReader (Reading, On hold, Finished). Only pages that already have a status:: are changed. On Hold needs a Reading List version that has that status; older ones hide such books.',
+    description: 'Update the status:: of books in the Reading List plugin from KOReader (Reading, On hold, Finished). Only pages that already have a status:: are changed. On Hold needs Reading List 0.6.0 or later; older versions hide such books.',
     type: 'boolean',
     default: true,
   },

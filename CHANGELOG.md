@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] – 2026-12-26
+
 ### Added
 
 - **Reading status sync** for the Reading List plugin. Setting a book to
@@ -17,8 +19,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   use KOReader's status, or keep Logseq's. It applies when both sides
   changed, or when they disagree the first time a book is synced.
 - Setting **Sync reading status** to turn this off (on by default). On Hold
-  needs a Reading List version that has that status; older ones hide the
-  book.
+  needs Reading List 0.6.0 or later; older versions hide the book.
 
 ### Changed
 
