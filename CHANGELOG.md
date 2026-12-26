@@ -6,6 +6,21 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] – 2026-12-26
+
+### Added
+
+- **Reading status sync** for the Reading List plugin. Setting a book to
+  Reading, On hold or Finished in KOReader updates `status::` on its page,
+  if the page already has one. Books without highlights are included. The
+  sync keeps KOReader's last status in a new `koreader-status::` property,
+  so a status you set by hand stays until KOReader's changes.
+- Setting **When reading status differs**: ask in the sync panel (default),
+  use KOReader's status, or keep Logseq's. It applies when both sides
+  changed, or when they disagree the first time a book is synced.
+- Setting **Sync reading status** to turn this off (on by default). On Hold
+  needs Reading List 0.6.0 or later; older versions hide the book.
+
 ### Changed
 
 - `docs/live-testing.md` compares a new build with the latest release

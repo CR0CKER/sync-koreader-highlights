@@ -8,6 +8,7 @@ import {
   parseKoreaderDatetime,
   renderBookHeaderProperties,
   renderHighlight,
+  renderIndexReceipt,
   resolvePageName,
   sanitisePageName,
   truncate,
@@ -208,5 +209,26 @@ describe('truncate', () => {
 
   it('cuts to the limit and appends an ellipsis', () => {
     expect(truncate('abcdef', 3)).toBe('abc…')
+  })
+})
+
+describe('renderIndexReceipt', () => {
+  const base = { syncDate: new Date(2026, 0, 2, 13, 45), preferredDateFormat: 'yyyy-MM-dd', newBooks: [], updatedBooks: [] }
+
+  it('lists reading-status changes', () => {
+    const receipt = renderIndexReceipt({
+      ...base,
+      statusChanges: [{ pageName: 'The Odyssey', to: 'on-hold' }, { pageName: 'Field Notes', to: 'read' }],
+    })
+    expect(receipt.children).toEqual([
+      {
+        content: '2 reading statuses updated',
+        children: [{ content: '[[The Odyssey]] → On Hold' }, { content: '[[Field Notes]] → Read' }],
+      },
+    ])
+  })
+
+  it('says so when nothing changed', () => {
+    expect(renderIndexReceipt({ ...base, statusChanges: [] }).children).toEqual([{ content: 'No changes.' }])
   })
 })

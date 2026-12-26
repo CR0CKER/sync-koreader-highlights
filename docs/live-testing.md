@@ -14,7 +14,7 @@ folder and presses **Sync now**.
 The data is made up and lives in
 [`scripts/live-fixture/`](../scripts/live-fixture/README.md): five books
 (a new one, one whose page already exists, a PDF, a punctuation mismatch, a
-stub) and a three-page graph. No real graph, library or Logseq profile is
+stub), ten more for the reading-status cases, and a small graph. No real graph, library or Logseq profile is
 read or opened.
 
 ## Requirements
@@ -38,7 +38,8 @@ node scripts/live-sync.mjs --dist dist --out "$RUN/new" --port 9722
 ```
 
 Each run prints the panel's sync log; with the fixture it should report
-4 new books and 1 stub skipped. The script waits for Logseq to finish
+4 new books and 12 stubs skipped, plus (since reading-status sync)
+5 statuses updated and 2 to decide. The script waits for Logseq to finish
 indexing the graph before it syncs, because syncing earlier lost writes.
 
 ## Compare
@@ -67,7 +68,10 @@ be there, the PDF highlight should keep its text, the bookmark should read
 `> Bookmarked`, the KOReader note should sit as a child block under its
 highlight in `The Lantern Archive — A Novel`, and the highlight from
 `Slow Reading/Fast Thinking` should be on the existing
-`Slow Reading, Fast Thinking` page, with no second page (#45).
+`Slow Reading, Fast Thinking` page, with no second page (#45). The
+[fixture README](../scripts/live-fixture/README.md) lists the status each book's
+page should end up with. To test the other conflict choices, pass
+`--settings` a JSON file such as `{"statusConflict": "Use KOReader's status"}`.
 
 `--graph`, `--books` and `--settings` point a run at other data. Use them
 with made-up data only, never a real graph or library.

@@ -8,7 +8,8 @@ import {
   DEFAULT_TEMPLATES,
   Templates,
 } from './render'
-import { INDEX_PAGE_NAME, resetSyncState, runSync } from './sync'
+import { INDEX_PAGE_NAME, SyncResult, applyStatusChoice, resetSyncState, runSync } from './sync'
+import { CONFLICT_CHOICES, ConflictPolicy, STATUS_LABEL, StatusConflict, conflictPolicy, hasNewConflict } from './status'
 import { BoundGraph, clearBoundGraph, getBookIdsMap, getBoundGraph, setBoundGraph } from './storage'
 import { openPanel as openPanelUI, OpenPanelResult, PanelState, watchTheme } from './panel'
 import pkg from '../package.json'
@@ -37,6 +38,22 @@ const SETTINGS_SCHEMA: SettingSchemaDesc[] = [
     description: 'Run a sync automatically every N minutes. Set to 0 to disable. Each automatic sync only runs if a persisted directory handle is available; a no-op on packaged installs.',
     type: 'number',
     default: 0,
+  },
+  {
+    key: 'syncReadingStatus',
+    title: 'Sync reading status',
+    description: 'Update the status:: of books in the Reading List plugin from KOReader (Reading, On hold, Finished). Only pages that already have a status:: are changed. On Hold needs Reading List 0.6.0 or later; older versions hide such books.',
+    type: 'boolean',
+    default: true,
+  },
+  {
+    key: 'statusConflict',
+    title: 'When reading status differs',
+    description: "Applies when a book's status changed in both KOReader and Logseq since the last sync, or when they disagree the first time a book is synced. If only one changed, that change is used.",
+    type: 'enum',
+    enumChoices: CONFLICT_CHOICES,
+    enumPicker: 'select',
+    default: CONFLICT_CHOICES[0],
   },
   {
     key: 'bookHeaderTemplate',
@@ -107,6 +124,22 @@ function loadTemplates(): Templates {
     highlightsHeading: (s.highlightsHeadingTemplate as string) || DEFAULT_TEMPLATES.highlightsHeading,
     highlightBlock: (s.highlightBlockTemplate as string) || DEFAULT_TEMPLATES.highlightBlock,
   }
+}
+
+function statusPolicy(): ConflictPolicy | undefined {
+  if (logseq.settings?.syncReadingStatus === false) return undefined
+  return conflictPolicy(logseq.settings?.statusConflict)
+}
+
+/** What a sync did, for the log and the toast, e.g. "1 new book(s), …". */
+function describeResult(result: SyncResult): string {
+  const newHighlightCount = result.updatedBooks.reduce((a, b) => a + b.addedCount, 0)
+  const parts = [`${result.newBooks.length} new book(s)`, `${newHighlightCount} new highlight(s)`]
+  if (result.statusChanges.length > 0) parts.push(`${result.statusChanges.length} reading status(es) updated`)
+  if (result.statusConflicts.length > 0) {
+    parts.push(`${result.statusConflicts.length} reading status(es) to decide in the sync panel`)
+  }
+  return parts.join(', ')
 }
 
 const pickerCache: { handle: any | null } = { handle: null }
@@ -397,15 +430,16 @@ async function runSyncFromPanel(): Promise<void> {
       directoryHandle: handle,
       preferredDateFormat: info.preferredDateFormat,
       templates: loadTemplates(),
+      statusPolicy: statusPolicy(),
       onProgress: (msg) => panel?.appendLog(msg),
     })
-    const newHighlightCount = result.updatedBooks.reduce((a, b) => a + b.addedCount, 0)
     const summary =
-      `Done — ${result.newBooks.length} new book(s), ` +
-      `${newHighlightCount} new highlight(s), ` +
+      `Done — ${describeResult(result)}, ` +
       `${result.skippedStubs} stub(s) skipped` +
       (result.errors.length > 0 ? `, ${result.errors.length} error(s) (see console)` : '.')
     panel.appendLog(summary)
+    for (const c of result.statusChanges) panel.appendLog(`${c.pageName} → ${STATUS_LABEL[c.to]}`)
+    panel.setConflicts(result.statusConflicts)
     const nowIso = new Date().toISOString()
     panelState.lastSync = nowIso
     panel.setLastSync(nowIso)
@@ -420,6 +454,9 @@ async function runSyncFromPanel(): Promise<void> {
     panel.setSyncing(false)
   }
 }
+
+/** Conflicts an automatic sync has already mentioned since Logseq started. */
+const announcedConflicts = new Set<string>()
 
 /**
  * Background sync entry point. Used by `applyAutoSyncInterval` and
@@ -448,22 +485,49 @@ async function backgroundSync(): Promise<void> {
       directoryHandle: handle,
       preferredDateFormat: info.preferredDateFormat,
       templates: loadTemplates(),
+      statusPolicy: statusPolicy(),
       onProgress: (msg) => console.log('sync-koreader-highlights:', msg),
     })
     const nowIso = new Date().toISOString()
     panel?.setLastSync(nowIso)
     logseq.updateSettings({ [LAST_SYNC_KEY]: nowIso })
-    const newHighlightCount = result.updatedBooks.reduce((a, b) => a + b.addedCount, 0)
-    if (result.newBooks.length > 0 || newHighlightCount > 0) {
-      await logseq.UI.showMsg(
-        `Sync done — ${result.newBooks.length} new book(s), ${newHighlightCount} new highlight(s).`,
-        'success',
-      )
+    const changes = [result.newBooks, result.updatedBooks, result.statusChanges]
+    const newConflict = hasNewConflict(result.statusConflicts, announcedConflicts)
+    if (newConflict || changes.some((c) => c.length > 0)) {
+      const hint = result.statusConflicts.length > 0 ? ' Open it and click "Sync now".' : ''
+      await logseq.UI.showMsg(`Sync done — ${describeResult(result)}.${hint}`, 'success')
     }
   } catch (e: any) {
     console.error('sync-koreader-highlights: background sync failed', e)
   } finally {
     syncInFlight = false
+  }
+}
+
+/** Settle one conflict from the panel. Returns true once it needs no more input. */
+async function decideConflict(conflict: StatusConflict, use: 'koreader' | 'logseq'): Promise<boolean> {
+  if (syncInFlight) {
+    panel?.appendLog(`${conflict.pageName}: a sync is still running. Try again in a moment.`)
+    return false
+  }
+  // The user may have switched graphs while the question was open.
+  if (!(await checkGraphGate({ bindIfUnbound: false })).ok) {
+    panel?.appendLog(`${conflict.pageName}: not changed. Open the bound graph and sync again.`)
+    return false
+  }
+  try {
+    const done = await applyStatusChoice(conflict, use)
+    const kept = STATUS_LABEL[use === 'koreader' ? conflict.device : conflict.current]
+    panel?.appendLog(
+      done
+        ? `${conflict.pageName}: ${use === 'koreader' ? 'set to' : 'kept as'} ${kept}`
+        : `${conflict.pageName}: its status changed in the meantime, so nothing was written. Sync again to compare.`,
+    )
+    return true
+  } catch (e) {
+    console.error('sync-koreader-highlights: status choice failed for', conflict.pageName, e)
+    panel?.appendLog(`${conflict.pageName}: could not write the status (${e})`)
+    return false
   }
 }
 
@@ -525,6 +589,7 @@ async function openPanel(): Promise<void> {
       },
       onSync: () => runSyncFromPanel(),
       onRebind: () => rebindToCurrentGraph(),
+      onDecide: decideConflict,
     })
     // Apply the freshly-read graph state to the just-built dialog.
     panel.setGraphInfo(panelState.boundGraphName, panelState.currentGraphName)

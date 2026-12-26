@@ -48,6 +48,14 @@ describe('parseSidecar', () => {
     expect(parseSidecar('return { ["doc_props"] = { ["title"] = "  " } }')).toBeNull()
   })
 
+  it('reads the reading status from summary', () => {
+    const withStatus = (v: string) => parseSidecar(modernSidecar(`["summary"] = { ["modified"] = "2026-01-05", ["status"] = "${v}" },`))!
+    expect(withStatus('complete').readingStatus).toBe('read')
+    expect(withStatus('abandoned').readingStatus).toBe('on-hold')
+    expect(withStatus('unknown').readingStatus).toBeUndefined()
+    expect(parseSidecar(modernSidecar())!.readingStatus).toBeUndefined()
+  })
+
   it('extracts title, md5, doc_path, series and decoded description', () => {
     const s = parseSidecar(modernSidecar())!
     expect(s).not.toBeNull()
