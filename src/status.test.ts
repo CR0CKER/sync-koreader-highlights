@@ -100,6 +100,13 @@ describe('hasNewConflict', () => {
     expect(hasNewConflict([{ ...a, device: 'on-hold' }], seen)).toBe(true)
   })
 
+  it('reports a conflict again after it went away', () => {
+    const seen = new Set<string>()
+    hasNewConflict([a], seen)
+    hasNewConflict([], seen)
+    expect(hasNewConflict([a], seen)).toBe(true)
+  })
+
   it('has nothing to report without conflicts', () => {
     expect(hasNewConflict([], new Set())).toBe(false)
   })

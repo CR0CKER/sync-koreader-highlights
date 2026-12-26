@@ -76,6 +76,23 @@ page should end up with. To test the other conflict choices, pass
 `--graph`, `--books` and `--settings` point a run at other data. Use them
 with made-up data only, never a real graph or library.
 
+## Automatic syncs and the conflict card
+
+`live-sync.mjs` only presses **Sync now**. To check the card that automatic
+syncs show, keep its instance running (`LIVE_KEEP=1`) and drive it over
+DevTools:
+
+1. Automatic syncs need a real folder handle. Send `Input.dispatchDragEvent`
+   with the books folder in `files`, take the handle from
+   `getAsFileSystemHandle()` in the `drop` handler, let the plugin iframe's
+   `showDirectoryPicker` return it, and click **Choose KOReader directory…**.
+2. Reload the plugin first (`LSPluginCore.reload(id)`): **Sync now** has
+   already asked about the fixture's two conflicts.
+3. Set `autoSyncIntervalMinutes` to 1 and wait for the card
+   (`[data-injected-ui$="--status-conflicts"]`).
+
+Use a copy of the books folder if you change sidecars to make new conflicts.
+
 ## Debugging
 
 - `LIVE_DEBUG=1` prints indexing progress while the script waits.

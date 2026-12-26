@@ -6,6 +6,21 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] – 2026-12-26
+
+### Added
+
+- When an automatic sync finds a book whose reading status differs, a small
+  card in the bottom-right corner of Logseq asks which one to use. Until now
+  a notice told you to open the sync panel. The card doesn't take the
+  cursor, and once closed it returns only for something new.
+
+### Changed
+
+- The README and the **Remember Koreader directory** setting said that
+  installed plugins can't remember the folder. In Logseq OG they can, and
+  automatic syncs work there after your first click.
+
 ## [0.2.0] – 2026-12-26
 
 ### Added
