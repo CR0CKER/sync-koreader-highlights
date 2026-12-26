@@ -60,6 +60,23 @@ export function combineStatuses(a: DeviceStatus, b: DeviceStatus): DeviceStatus 
   return RANK.indexOf(a) >= RANK.indexOf(b) ? a : b
 }
 
+/** A book whose status differs in KOReader and Logseq, waiting for the user. */
+export interface StatusConflict {
+  pageName: string
+  current: PageStatus
+  device: DeviceStatus
+}
+
+/**
+ * Whether any of these conflicts isn't in `seen` yet; adds them all. Keeps
+ * automatic syncs from repeating a notice the user has already had.
+ */
+export function hasNewConflict(conflicts: StatusConflict[], seen: Set<string>): boolean {
+  const before = seen.size
+  for (const c of conflicts) seen.add(JSON.stringify([c.pageName, c.current, c.device]))
+  return seen.size > before
+}
+
 export type ConflictPolicy = 'ask' | 'koreader' | 'logseq'
 
 /** Choices of the `statusConflict` setting; the first is the default. */

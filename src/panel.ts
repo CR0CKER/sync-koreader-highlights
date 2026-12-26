@@ -1,6 +1,5 @@
 import '@logseq/libs'
-import { STATUS_LABEL } from './status'
-import type { StatusConflict } from './sync'
+import { STATUS_LABEL, StatusConflict } from './status'
 
 /**
  * The panel renders inside the plugin's own iframe. That iframe does

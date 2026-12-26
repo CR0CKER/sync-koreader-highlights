@@ -4,6 +4,7 @@ import {
   combineStatuses,
   conflictPolicy,
   findStatusTarget,
+  hasNewConflict,
   mapKoreaderStatus,
   parsePageStatus,
   resolveStatus,
@@ -78,6 +79,29 @@ describe('conflictPolicy', () => {
   it('asks when the setting is missing or unknown', () => {
     expect(conflictPolicy(undefined)).toBe('ask')
     expect(conflictPolicy('whatever')).toBe('ask')
+  })
+})
+
+describe('hasNewConflict', () => {
+  const a = { pageName: 'A', current: 'read', device: 'reading' } as const
+  const b = { pageName: 'B', current: 'reading', device: 'read' } as const
+
+  it('reports each conflict once', () => {
+    const seen = new Set<string>()
+    expect(hasNewConflict([a], seen)).toBe(true)
+    expect(hasNewConflict([a], seen)).toBe(false)
+    expect(hasNewConflict([a, b], seen)).toBe(true)
+    expect(hasNewConflict([a, b], seen)).toBe(false)
+  })
+
+  it('reports a book again when one of its statuses changed', () => {
+    const seen = new Set<string>()
+    hasNewConflict([a], seen)
+    expect(hasNewConflict([{ ...a, device: 'on-hold' }], seen)).toBe(true)
+  })
+
+  it('has nothing to report without conflicts', () => {
+    expect(hasNewConflict([], new Set())).toBe(false)
   })
 })
 

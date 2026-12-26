@@ -8,8 +8,8 @@ import {
   DEFAULT_TEMPLATES,
   Templates,
 } from './render'
-import { INDEX_PAGE_NAME, StatusConflict, SyncResult, applyStatusChoice, resetSyncState, runSync } from './sync'
-import { CONFLICT_CHOICES, ConflictPolicy, STATUS_LABEL, conflictPolicy } from './status'
+import { INDEX_PAGE_NAME, SyncResult, applyStatusChoice, resetSyncState, runSync } from './sync'
+import { CONFLICT_CHOICES, ConflictPolicy, STATUS_LABEL, StatusConflict, conflictPolicy, hasNewConflict } from './status'
 import { BoundGraph, clearBoundGraph, getBookIdsMap, getBoundGraph, setBoundGraph } from './storage'
 import { openPanel as openPanelUI, OpenPanelResult, PanelState, watchTheme } from './panel'
 import pkg from '../package.json'
@@ -455,6 +455,9 @@ async function runSyncFromPanel(): Promise<void> {
   }
 }
 
+/** Conflicts an automatic sync has already mentioned since Logseq started. */
+const announcedConflicts = new Set<string>()
+
 /**
  * Background sync entry point. Used by `applyAutoSyncInterval` and
  * `scheduleLaunchSync`. Only ever runs against a real FSA handle
@@ -488,8 +491,9 @@ async function backgroundSync(): Promise<void> {
     const nowIso = new Date().toISOString()
     panel?.setLastSync(nowIso)
     logseq.updateSettings({ [LAST_SYNC_KEY]: nowIso })
-    const changes = [result.newBooks, result.updatedBooks, result.statusChanges, result.statusConflicts]
-    if (changes.some((c) => c.length > 0)) {
+    const changes = [result.newBooks, result.updatedBooks, result.statusChanges]
+    const newConflict = hasNewConflict(result.statusConflicts, announcedConflicts)
+    if (newConflict || changes.some((c) => c.length > 0)) {
       const hint = result.statusConflicts.length > 0 ? ' Open it and click "Sync now".' : ''
       await logseq.UI.showMsg(`Sync done — ${describeResult(result)}.${hint}`, 'success')
     }

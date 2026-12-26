@@ -42,6 +42,7 @@ import {
   PageStatus,
   RECORD_PROPERTY,
   STATUS_PROPERTY,
+  StatusConflict,
   StatusTarget,
   combineStatuses,
   findStatusTarget,
@@ -51,13 +52,6 @@ import {
 export const INDEX_PAGE_NAME = 'KOReader'
 
 export type ProgressFn = (msg: string) => void
-
-/** A book whose status differs in KOReader and Logseq, waiting for the user. */
-export interface StatusConflict {
-  pageName: string
-  current: PageStatus
-  device: DeviceStatus
-}
 
 export interface SyncResult {
   newBooks: { pageName: string }[]

@@ -313,7 +313,7 @@ KOReader marks a book as Reading as soon as you open it.
 With the setting on **Ask me**, the sync panel lists the books after the
 sync. Choose **Keep Logseq's** or **Use KOReader's** for each book or for
 all of them. **Decide later** leaves them for the next sync. Automatic
-syncs don't open the panel; they show a notice instead.
+syncs don't open the panel; they show a notice instead, once per book.
 
 ## Loading in Logseq
 
