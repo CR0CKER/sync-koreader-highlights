@@ -1,4 +1,5 @@
 import { parse as luaparse } from 'luaparse'
+import { DeviceStatus, mapKoreaderStatus } from './status'
 
 export interface KoreaderHighlight {
   /** Highlight text. May be empty for page bookmarks. */
@@ -37,6 +38,8 @@ export interface KoreaderSidecar {
   partialMd5?: string
   /** Absolute path KOReader thinks the document lives at. */
   docPath?: string
+  /** Reading / On hold / Finished, as set on the device. */
+  readingStatus?: DeviceStatus
   highlights: KoreaderHighlight[]
 }
 
@@ -88,6 +91,7 @@ export function parseSidecar(text: string): KoreaderSidecar | null {
     series: stringOrUndefined(docProps.series),
     partialMd5: stringOrUndefined(raw.partial_md5_checksum),
     docPath: stringOrUndefined(raw.doc_path),
+    readingStatus: mapKoreaderStatus(raw.summary?.status),
     highlights,
   }
 }

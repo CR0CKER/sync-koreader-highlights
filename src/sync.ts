@@ -36,15 +36,36 @@ import {
   setLastHighlightDatetime,
   setLastSync,
 } from './storage'
+import {
+  ConflictPolicy,
+  DeviceStatus,
+  PageStatus,
+  RECORD_PROPERTY,
+  STATUS_PROPERTY,
+  StatusTarget,
+  combineStatuses,
+  findStatusTarget,
+  resolveStatus,
+} from './status'
 
 export const INDEX_PAGE_NAME = 'KOReader'
 
 export type ProgressFn = (msg: string) => void
 
+/** A book whose status differs in KOReader and Logseq, waiting for the user. */
+export interface StatusConflict {
+  pageName: string
+  current: PageStatus
+  device: DeviceStatus
+}
+
 export interface SyncResult {
   newBooks: { pageName: string }[]
   updatedBooks: { pageName: string; addedCount: number }[]
   skippedStubs: number
+  statusChanges: { pageName: string; to: PageStatus }[]
+  /** Only filled when the conflict policy is `ask`. */
+  statusConflicts: StatusConflict[]
   errors: string[]
 }
 
@@ -52,6 +73,8 @@ export interface SyncOptions {
   directoryHandle: any
   preferredDateFormat: string
   templates: Templates
+  /** How to settle reading-status conflicts; undefined turns status sync off. */
+  statusPolicy?: ConflictPolicy
   onProgress?: ProgressFn
 }
 
@@ -60,13 +83,22 @@ export async function runSync(opts: SyncOptions): Promise<SyncResult> {
     preferredDateFormat: opts.preferredDateFormat,
     templates: opts.templates ?? DEFAULT_TEMPLATES,
   }
-  const result: SyncResult = { newBooks: [], updatedBooks: [], skippedStubs: 0, errors: [] }
+  const result: SyncResult = {
+    newBooks: [],
+    updatedBooks: [],
+    skippedStubs: 0,
+    statusChanges: [],
+    statusConflicts: [],
+    errors: [],
+  }
   const syncDate = new Date()
   const progress = opts.onProgress ?? (() => {})
 
   console.log('sync-koreader-highlights: walking root directory:', opts.directoryHandle?.name)
   progress(`Walking sidecars in "${opts.directoryHandle?.name ?? '?'}"…`)
   const sidecars: KoreaderSidecar[] = []
+  // No highlights, but a reading status that may belong on an existing page.
+  const statusOnly: KoreaderSidecar[] = []
   let walked = 0
   for await (const fileHandle of walkSidecars(opts.directoryHandle)) {
     walked++
@@ -89,6 +121,7 @@ export async function runSync(opts: SyncOptions): Promise<SyncResult> {
       // No highlights/notes/bookmarks → don't author a Logseq page for it.
       // The user explicitly doesn't want empty books cluttering the graph.
       result.skippedStubs++
+      statusOnly.push(parsed)
       continue
     }
     sidecars.push(parsed)
@@ -172,11 +205,97 @@ export async function runSync(opts: SyncOptions): Promise<SyncResult> {
     }
   }
 
+  if (opts.statusPolicy) {
+    progress('Checking reading statuses…')
+    await syncStatuses([...sidecars, ...statusOnly], opts.statusPolicy, result)
+  }
+
   // Drop a sync receipt onto the index page.
   await writeIndexReceipt(syncDate, opts.preferredDateFormat, result)
   await setLastSync(syncDate.toISOString())
   progress(`Done — ${result.newBooks.length} new, ${result.updatedBooks.length} updated.`)
   return result
+}
+
+/**
+ * Bring `status::` in line with KOReader on pages that already have one.
+ * Never creates a page or adds a `status::`, so books the user doesn't keep in
+ * the reading list stay out of it.
+ */
+async function syncStatuses(sidecars: KoreaderSidecar[], policy: ConflictPolicy, result: SyncResult): Promise<void> {
+  // Read again: the highlights pass may have just added books.
+  const bookIds = getBookIdsMap()
+  const owned = new Set(Object.values(bookIds).map((e) => e.title.toLowerCase()))
+  let graphPages: PageNameEntry[] | undefined
+
+  const findUntrackedPage = async (title: string): Promise<string | undefined> => {
+    const name = sanitisePageName(title)
+    if (owned.has(name.toLowerCase())) return undefined
+    const page = await logseq.Editor.getPage(name)
+    if (page) return page['journal?'] ? undefined : name
+    graphPages ??= ((await logseq.Editor.getAllPages()) ?? []) as PageNameEntry[]
+    return findSimilarPageName(title, graphPages, owned)
+  }
+
+  // One entry per page: an EPUB and a PDF of a book can share it.
+  const books = new Map<string, { pageName: string; target: StatusTarget; device: DeviceStatus }>()
+  for (const sidecar of sidecars) {
+    if (!sidecar.readingStatus) continue
+    try {
+      const pageName = bookIds[sidecarKey(sidecar)]?.title ?? (await findUntrackedPage(sidecar.title))
+      if (!pageName) continue
+      const target = await readStatusTarget(pageName)
+      if (!target) continue
+      const other = books.get(target.uuids[0])
+      const device = other ? combineStatuses(other.device, sidecar.readingStatus) : sidecar.readingStatus
+      books.set(target.uuids[0], { pageName, target, device })
+    } catch (e) {
+      result.errors.push(`Reading status of ${sidecar.title}: ${e}`)
+      console.error('sync-koreader-highlights: status lookup failed for', sidecar.title, e)
+    }
+  }
+
+  for (const { pageName, target, device } of books.values()) {
+    try {
+      const outcome = resolveStatus(target.status, device, target.recorded)
+      if (outcome === 'conflict' && policy === 'ask') {
+        result.statusConflicts.push({ pageName, current: target.status, device })
+        continue
+      }
+      const apply = outcome === 'apply' || (outcome === 'conflict' && policy === 'koreader')
+      await writeStatus(target, device, apply)
+      if (apply) result.statusChanges.push({ pageName, to: device })
+    } catch (e) {
+      result.errors.push(`Reading status of ${pageName}: ${e}`)
+      console.error('sync-koreader-highlights: status update failed for', pageName, e)
+    }
+  }
+}
+
+async function readStatusTarget(pageName: string): Promise<StatusTarget | undefined> {
+  const page = await logseq.Editor.getPage(pageName)
+  if (!page) return undefined
+  return findStatusTarget((await safePageBlocks(pageName)) ?? [], page)
+}
+
+/** Write the record last: if the status write fails, the next sync retries. */
+async function writeStatus(target: StatusTarget, device: DeviceStatus, apply: boolean): Promise<void> {
+  const write = async (key: string) => {
+    for (const uuid of target.uuids) await logseq.Editor.upsertBlockProperty(uuid, key, device)
+  }
+  if (apply) await write(STATUS_PROPERTY)
+  if (target.recorded !== device) await write(RECORD_PROPERTY)
+}
+
+/**
+ * Settle a conflict the user was asked about. Returns false, and writes
+ * nothing, if the page's status has changed since the question was shown.
+ */
+export async function applyStatusChoice(conflict: StatusConflict, use: 'koreader' | 'logseq'): Promise<boolean> {
+  const target = await readStatusTarget(conflict.pageName)
+  if (!target || target.status !== conflict.current) return false
+  await writeStatus(target, conflict.device, use === 'koreader')
+  return true
 }
 
 async function createBookPage(
@@ -358,6 +477,7 @@ async function writeIndexReceipt(syncDate: Date, fmt: string, result: SyncResult
     preferredDateFormat: fmt,
     newBooks: result.newBooks,
     updatedBooks: result.updatedBooks,
+    statusChanges: result.statusChanges,
   })
   // Prepend the receipt at the top of the page so it sits above any
   // user-authored content. prependBlockInPage doesn't take children,

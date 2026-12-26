@@ -1,4 +1,6 @@
 import '@logseq/libs'
+import { STATUS_LABEL } from './status'
+import type { StatusConflict } from './sync'
 
 /**
  * The panel renders inside the plugin's own iframe. That iframe does
@@ -167,6 +169,8 @@ export interface PanelHandlers {
   onPick: () => void | Promise<void>
   onSync: () => void | Promise<void>
   onRebind: () => void | Promise<void>
+  /** Settle one status conflict; resolves to true when it can leave the list. */
+  onDecide: (conflict: StatusConflict, use: 'koreader' | 'logseq') => Promise<boolean>
 }
 
 export interface OpenPanelArgs extends PanelHandlers {
@@ -181,6 +185,8 @@ export interface OpenPanelResult {
   setDirectory(name: string | null): void
   setLastSync(iso: string | null): void
   setGraphInfo(boundName: string | null, currentName: string | null): void
+  /** Ask about these books; an empty list hides the question. */
+  setConflicts(conflicts: StatusConflict[]): void
   close(): void
 }
 
@@ -201,6 +207,78 @@ function fmtLastSync(iso: string | null): string {
   return d.toLocaleString()
 }
 
+type Decide = PanelHandlers['onDecide']
+
+/**
+ * List the books whose status differs, with a choice for each and for all.
+ * Built with textContent: page names come from book files.
+ */
+function renderConflicts(root: HTMLElement, conflicts: StatusConflict[], decide: Decide, onEmpty: () => void): void {
+  root.replaceChildren()
+  root.hidden = conflicts.length === 0
+  if (conflicts.length === 0) return
+
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = ''): HTMLElementTagNameMap[K] => {
+    const node = document.createElement(tag)
+    node.className = className
+    node.textContent = text
+    return node
+  }
+
+  const run = async (chosen: StatusConflict[], use: 'koreader' | 'logseq') => {
+    root.querySelectorAll('button').forEach((b) => { b.disabled = true })
+    const settled = new Set<StatusConflict>()
+    for (const c of chosen) if (await decide(c, use)) settled.add(c)
+    // A sync started meanwhile, or the panel was rebuilt: this list is gone.
+    if (root.hidden || !root.isConnected) return
+    const left = conflicts.filter((c) => !settled.has(c))
+    renderConflicts(root, left, decide, onEmpty)
+    if (left.length > 0) root.querySelector('button')?.focus()
+    else onEmpty()
+  }
+  const choices = (targets: StatusConflict[], forWhat: string) => {
+    const box = el('div', 'skh-conflict-actions')
+    for (const [use, label] of [['logseq', "Keep Logseq's"], ['koreader', "Use KOReader's"]] as const) {
+      const button = el('button', 'skh-btn', label)
+      button.type = 'button'
+      button.setAttribute('aria-label', `${label} status for ${forWhat}`)
+      button.addEventListener('click', () => { void run(targets, use) })
+      box.append(button)
+    }
+    return box
+  }
+
+  const n = conflicts.length
+  const title = el('h2', '', `${n} book${n === 1 ? ' has' : 's have'} a different status in KOReader`)
+  title.id = 'skhConflictsTitle'
+  root.append(title)
+
+  for (const c of conflicts) {
+    const row = el('div', 'skh-conflict')
+    const info = el('div', 'skh-conflict-info')
+    info.append(
+      el('div', 'skh-conflict-name', c.pageName),
+      el('div', 'skh-muted', `Logseq: ${STATUS_LABEL[c.current]} · KOReader: ${STATUS_LABEL[c.device]}`),
+    )
+    row.append(info, choices([c], c.pageName))
+    root.append(row)
+  }
+
+  const foot = el('div', 'skh-conflict skh-conflict-all')
+  if (n > 1) {
+    foot.append(el('div', 'skh-conflict-info', 'For all books'), choices(conflicts, 'all books'))
+  }
+  const later = el('button', 'skh-link', 'Decide later')
+  later.type = 'button'
+  later.addEventListener('click', () => {
+    renderConflicts(root, [], decide, onEmpty)
+    onEmpty()
+  })
+  foot.append(later)
+  root.append(foot)
+  root.scrollIntoView({ block: 'nearest' })
+}
+
 /**
  * Build the dialog HTML, await the live theme read, mount it into
  * #app, wire handlers, and call .showModal() + logseq.showMainUI().
@@ -209,7 +287,7 @@ function fmtLastSync(iso: string | null): string {
 export async function openPanel(args: OpenPanelArgs): Promise<OpenPanelResult> {
   await applyTheme()
 
-  const { state, version, onPick, onSync, onRebind } = args
+  const { state, version, onPick, onSync, onRebind, onDecide } = args
   const dirText = state.directoryName ? esc(state.directoryName) : 'No directory selected'
   const dirClass = state.directoryName ? 'skh-dir' : 'skh-muted'
   const lastSyncText = fmtLastSync(state.lastSync)
@@ -240,6 +318,7 @@ export async function openPanel(args: OpenPanelArgs): Promise<OpenPanelResult> {
         <button id="skhRebind" class="skh-btn" type="button">${rebindLabel}</button>
         <button id="skhSync" class="skh-primary" type="button"${syncDisabled ? ' disabled' : ''}>Sync now</button>
       </div>
+      <section id="skhConflicts" class="skh-conflicts" aria-labelledby="skhConflictsTitle" hidden></section>
       <pre id="skhLog" class="skh-log" aria-live="polite"></pre>
       <div class="skh-foot">
         <button id="skhOpenSettings" class="skh-link" type="button">Open plugin settings…</button>
@@ -282,6 +361,10 @@ export async function openPanel(args: OpenPanelArgs): Promise<OpenPanelResult> {
   dialog.showModal()
   logseq.showMainUI({ autoFocus: true })
 
+  const conflictsEl = document.getElementById('skhConflicts') as HTMLElement
+  const setConflicts = (conflicts: StatusConflict[]) =>
+    renderConflicts(conflictsEl, conflicts, onDecide, () => { syncBtn.focus() })
+
   let currentDir = state.directoryName
   let syncing = false
   let graphOk = matches
@@ -294,6 +377,8 @@ export async function openPanel(args: OpenPanelArgs): Promise<OpenPanelResult> {
     clearLog() { logEl.textContent = '' },
     setSyncing(s) {
       syncing = s
+      // A new sync compares again, so an open question is out of date.
+      if (syncing) setConflicts([])
       syncBtn.disabled = syncing || !currentDir || !graphOk
       pickBtn.disabled = syncing
       rebindBtn.disabled = syncing
@@ -334,6 +419,7 @@ export async function openPanel(args: OpenPanelArgs): Promise<OpenPanelResult> {
       }
       syncBtn.disabled = syncing || !currentDir || !graphOk
     },
+    setConflicts,
     close() { if (dialog.open) dialog.close() },
   }
 }

@@ -2,6 +2,7 @@ import type { IBatchBlock } from '@logseq/libs/dist/LSPlugin'
 import Mustache from 'mustache'
 import { formatDate } from 'date-fns/format'
 import { KoreaderHighlight, KoreaderSidecar } from './sidecar'
+import { PageStatus, STATUS_LABEL } from './status'
 
 /**
  * Default book-header template. The text is shown verbatim in the
@@ -267,6 +268,8 @@ export interface IndexReceiptInput {
   newBooks: { pageName: string }[]
   /** existing books that received new highlights this run */
   updatedBooks: { pageName: string; addedCount: number }[]
+  /** books whose `status::` this run set from KOReader */
+  statusChanges: { pageName: string; to: PageStatus }[]
 }
 
 /** Build the sync receipt that goes onto the index page. */
@@ -288,6 +291,15 @@ export function renderIndexReceipt(input: IndexReceiptInput): IBatchBlock {
       content: `${totalNewHighlights} new highlight${totalNewHighlights === 1 ? '' : 's'} across ${input.updatedBooks.length} existing book${input.updatedBooks.length === 1 ? '' : 's'}`,
       children: input.updatedBooks.map((b) => ({
         content: `${pageLink(b.pageName)} (${b.addedCount})`,
+      })),
+    })
+  }
+
+  if (input.statusChanges.length > 0) {
+    children.push({
+      content: `${input.statusChanges.length} reading status${input.statusChanges.length === 1 ? '' : 'es'} updated`,
+      children: input.statusChanges.map((c) => ({
+        content: `${pageLink(c.pageName)} → ${STATUS_LABEL[c.to]}`,
       })),
     })
   }

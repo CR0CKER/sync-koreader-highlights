@@ -1,0 +1,6 @@
+- Cover goes here.
+- status:: read
+  koreader-status:: reading
+  author:: [[Test Shelf]]
+  category:: #Books
+- A note that must survive.

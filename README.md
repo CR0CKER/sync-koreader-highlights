@@ -241,11 +241,14 @@ heading:
   the next change-bearing sync. Edits to anything **outside** the
   `Highlights synced from …` block are preserved.
 
+- **Reading status.** See [Reading status](#reading-status) below.
+
 - **Existing-page protection.** When a Logseq page or the
   `KOReader` index page already exists at sync time, the plugin
   never overwrites user content:
   - On a book page, page-level properties are added only where
-    they aren't already present, never updated.
+    they aren't already present, never updated. The exception is
+    `status::`, with its record `koreader-status::`.
   - The `Highlights synced from …` block lands at the bottom of
     the existing content; the user's prior blocks stay above.
   - On the `KOReader` index page, the sync receipt is **prepended**
@@ -255,8 +258,9 @@ heading:
     drops in.
 
 - **Books with zero items skipped.** Books whose sidecar has
-  neither highlights nor notes nor bookmarks aren't synced at
-  all — no Logseq page, no entry on the index page.
+  neither highlights nor notes nor bookmarks don't get a Logseq
+  page. If the book already has a page with a `status::`, its
+  reading status is still synced.
 
 - **Stub-sidecar tolerance.** Sidecars without a populated
   `doc_props` (KOReader writes those for books opened-but-never-
@@ -274,8 +278,42 @@ heading:
 
 A single `KOReader` index page receives a `## 📚 Synced on
 <date> at <time>` block (rewritten on every sync that touches at
-least one book) listing new books as `[[wikilinks]]` and existing
-books that gained highlights with per-book counts.
+least one book) listing new books as `[[wikilinks]]`, existing
+books that gained highlights with per-book counts, and books whose
+reading status was updated.
+
+### Reading status
+
+If you use the
+[Reading List](https://github.com/CR0CKER/logseq-reading-list) plugin,
+the status you set in KOReader also updates the book's `status::`:
+
+| KOReader | `status::` |
+|---|---|
+| Reading | `reading` |
+| On hold | `on-hold` (needs a Reading List version with On Hold; older ones hide the book) |
+| Finished | `read` |
+
+Only pages that already have one of the Reading List's `status::` values
+are changed. The sync never adds a `status::` or creates a page for it.
+
+The sync keeps KOReader's last status in `koreader-status::`, next to
+`status::`, so it can tell which side changed:
+
+| Since the last sync | Result |
+|---|---|
+| Only KOReader's status changed | `status::` is updated |
+| Only `status::` changed | your status stays |
+| Both changed | the **When reading status differs** setting decides |
+
+The first time a book is synced there is no record yet. A `to-read` book
+then takes KOReader's status; for any other difference the setting decides.
+KOReader marks a book as Reading as soon as you open it.
+
+With the setting on **Ask me**, the sync panel lists the books after the
+sync. Choose **Keep Logseq's** or **Use KOReader's** for each book or for
+all of them. **Decide later** leaves them for the next sync. Automatic
+syncs don't open the panel; they show a notice instead.
 
 ## Loading in Logseq
 
@@ -310,6 +348,12 @@ In Logseq → Plugins → Sync KOReader Highlights → ⚙:
   runs a sync every N minutes. Background ticks never prompt for
   the picker (they're a no-op when the directory hasn't been
   remembered yet), to avoid disrupting the user.
+- **Sync reading status** *(default on)* — update `status::` from
+  KOReader. See [Reading status](#reading-status).
+- **When reading status differs** *(default Ask me)* — **Ask me**,
+  **Use KOReader's status** or **Keep Logseq's status**. Used only when
+  the status changed on both sides, or they disagree the first time a
+  book is synced.
 - **Book page header template** *(Mustache)* — defines the
   page-level properties on each book page. Pre-filled with a
   default that produces `author`, `full-title`, `series`,

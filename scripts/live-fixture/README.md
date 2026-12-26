@@ -12,6 +12,21 @@ from a real library or graph.
 | Slow Reading/Fast Thinking | the graph has `Slow Reading, Fast Thinking`; since #45 the highlights go onto that page (v0.1.8 and earlier made a second page) |
 | Unopened | a stub sidecar with no `doc_props`; skipped |
 
+Reading status. These books have no highlights; "record" is `koreader-status::`:
+
+| Book | Page before | KOReader | Page after |
+|---|---|---|---|
+| The Quiet Ledger | to-read, no record | Reading | reading |
+| Paper Boats (page-level properties) | to-read, no record | On hold | on-hold |
+| Harbour Lights | on-hold, record on-hold | Reading | reading |
+| Once More | read, record read | Reading | reading |
+| Kept by Hand | read, record reading | Reading | unchanged |
+| Split Opinion | read, no record | Reading | conflict: the setting decides |
+| Two Minds | on-hold, record reading | Finished | conflict: the setting decides |
+| Two Formats (EPUB and PDF) | to-read, no record | Reading and Finished | read |
+| No Status Here | no `status::` | Finished | unchanged |
+| Not in the Graph | no page | Finished | no page made |
+
 Each sidecar has its own `partial_md5_checksum`, so the plugin tells the
 books apart. To cover a new case, add a book folder with a
 `<name>.sdr/metadata.<ext>.lua` sidecar, and a page under `graph/` if it
