@@ -6,6 +6,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- After **Sync now**, the sync panel asks about reading-status conflicts in
+  the same way as the corner card: click the status that is right.
+
+### Fixed
+
+- The sync panel no longer falls back to a serif font with Logseq's default
+  theme.
+
 ## [0.3.0] – 2026-12-27
 
 ### Added

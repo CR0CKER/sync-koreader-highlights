@@ -20,15 +20,25 @@ export interface Decision {
 
 export const CARD_KEY = 'status-conflicts'
 
-/** Icons from the Tabler font that Logseq loads. */
-const STATUS_ICON: Record<PageStatus, string> = {
+/** Tabler outlines (MIT), inline because the plugin's iframe has no icon font. */
+const ICON = {
+  bookmark: 'M18 7v14l-6-4l-6 4v-14a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4z',
+  book: 'M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6v13M12 6v13M21 6v13',
+  pause: 'M6 6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1zM14 6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1z',
+  check: 'M5 12l5 5l10-10',
+  x: 'M18 6l-12 12M6 6l12 12',
+}
+
+const STATUS_ICON: Record<PageStatus, keyof typeof ICON> = {
   'to-read': 'bookmark',
   reading: 'book',
-  'on-hold': 'player-pause',
+  'on-hold': 'pause',
   read: 'check',
 }
 
-const icon = (name: string) => `<i class="ti ti-${name}" aria-hidden="true"></i>`
+const icon = (name: keyof typeof ICON) =>
+  '<svg class="skh-card-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"' +
+  ` stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[name]}"/></svg>`
 
 /** One side's status as a button: pressing it makes that status count. */
 function option(use: Side, status: PageStatus, pageName: string): string {
@@ -43,7 +53,10 @@ function option(use: Side, status: PageStatus, pageName: string): string {
       </button>`
 }
 
-/** The card's HTML. Page names come from book files, so everything is escaped. */
+/**
+ * The question as HTML, for the card and the sync panel. Page names come from
+ * book files, so everything is escaped.
+ */
 export function conflictCardHtml(conflicts: StatusConflict[], problems: string[]): string {
   const n = conflicts.length
   const title = n === 0 ? (problems.length === 1 ? 'Status not changed' : 'Some statuses not changed') : n === 1 ? 'Which status is right?' : 'Which statuses are right?'
@@ -65,7 +78,7 @@ export function conflictCardHtml(conflicts: StatusConflict[], problems: string[]
   const close = n > 0 ? 'Decide later' : 'Close'
   return `
     <div class="skh-card-head">
-      <div class="skh-card-title">${title}</div>
+      <div class="skh-card-title" role="heading" aria-level="2">${title}</div>
       <button type="button" class="skh-card-close" data-on-click="skhCardClose" title="${close}" aria-label="${close}">${icon('x')}</button>
     </div>
     ${notes}
@@ -147,38 +160,16 @@ export function createConflictCard(
 }
 
 /**
- * Styles for Logseq's page. Text and background come from the theme; fills and
- * lines are tints of the text colour, so they fit any theme, light or dark.
- * Logseq and themes style bare buttons, hence the class pairs and !important.
+ * Styles for the question itself, wherever it is shown. Fills and lines are
+ * tints of the text colour, so they fit any theme, light or dark. Logseq and
+ * themes style bare buttons, hence the class pairs and !important.
  */
-export const CARD_STYLE = `
-[data-injected-ui$="--${CARD_KEY}"] {
+export const QUESTION_STYLE = `
+[data-injected-ui$="--${CARD_KEY}"], .skh-conflicts {
   --skh-tint: color-mix(in srgb, currentColor 7%, transparent);
   --skh-tint-strong: color-mix(in srgb, currentColor 13%, transparent);
   --skh-accent: var(--ls-active-primary-color, var(--ls-link-text-color, #3584e4));
-  position: fixed;
-  right: 20px;
-  bottom: 64px;
-  z-index: 90;
-  box-sizing: border-box;
-  width: 320px;
-  max-width: calc(100vw - 40px);
-  max-height: min(440px, calc(100vh - 140px));
-  display: flex;
-  flex-direction: column;
-  padding: 14px;
-  border-radius: 14px;
-  background: var(--ls-secondary-background-color, #fff);
-  color: var(--ls-primary-text-color, #1c1c1e);
-  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 10%, transparent), 0 2px 6px rgba(0, 0, 0, 0.12), 0 12px 32px rgba(0, 0, 0, 0.24);
-  font-size: 14px;
-  line-height: 1.35;
-  animation: skh-card-in 180ms ease-out;
 }
-html[data-theme="dark"] [data-injected-ui$="--${CARD_KEY}"] {
-  background: color-mix(in srgb, var(--ls-secondary-background-color, #222) 93%, white);
-}
-@keyframes skh-card-in { from { opacity: 0; transform: translateY(8px); } }
 .skh-card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .skh-card-title { font-size: 15px; font-weight: 700; }
 .skh-card-head .skh-card-close {
@@ -192,7 +183,6 @@ html[data-theme="dark"] [data-injected-ui$="--${CARD_KEY}"] {
   border-radius: 50%;
   background: var(--skh-tint) !important;
   color: inherit;
-  font-size: 15px;
   cursor: pointer;
 }
 .skh-card-problems {
@@ -234,7 +224,7 @@ html[data-theme="dark"] [data-injected-ui$="--${CARD_KEY}"] {
 }
 .skh-card-source { font-size: 12px; opacity: 0.7; }
 .skh-card-status { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
-.skh-card-status .ti { color: var(--skh-accent); font-size: 16px; }
+.skh-card-status .skh-card-icon { color: var(--skh-accent); flex-shrink: 0; }
 .skh-card-all {
   display: flex;
   align-items: center;
@@ -264,5 +254,33 @@ html[data-theme="dark"] [data-injected-ui$="--${CARD_KEY}"] {
   outline: 2px solid var(--skh-accent) !important;
   outline-offset: 1px;
 }
+`
+
+/** Styles for the card in Logseq's page, where the theme's variables apply. */
+export const CARD_STYLE = `${QUESTION_STYLE}
+[data-injected-ui$="--${CARD_KEY}"] {
+  position: fixed;
+  right: 20px;
+  bottom: 64px;
+  z-index: 90;
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100vw - 40px);
+  max-height: min(440px, calc(100vh - 140px));
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--ls-secondary-background-color, #fff);
+  color: var(--ls-primary-text-color, #1c1c1e);
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 10%, transparent), 0 2px 6px rgba(0, 0, 0, 0.12), 0 12px 32px rgba(0, 0, 0, 0.24);
+  font-size: 14px;
+  line-height: 1.35;
+  animation: skh-card-in 180ms ease-out;
+}
+html[data-theme="dark"] [data-injected-ui$="--${CARD_KEY}"] {
+  background: color-mix(in srgb, var(--ls-secondary-background-color, #222) 93%, white);
+}
+@keyframes skh-card-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { [data-injected-ui$="--${CARD_KEY}"] { animation: none; } }
 `

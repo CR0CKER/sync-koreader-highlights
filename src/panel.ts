@@ -1,6 +1,7 @@
 import '@logseq/libs'
 import { esc } from './html'
-import { STATUS_LABEL, StatusConflict } from './status'
+import { QUESTION_STYLE, Side, conflictCardHtml } from './conflictCard'
+import { StatusConflict } from './status'
 
 /**
  * The panel renders inside the plugin's own iframe. That iframe does
@@ -139,7 +140,8 @@ async function resolvePalette(): Promise<Palette> {
 export async function applyTheme(): Promise<void> {
   const palette = await resolvePalette()
   const font = readFontFromParent()
-  if (font) palette['--ls-font-family'] = font
+  // A font that only Logseq's page loads, like its default Inter, needs a fallback here.
+  if (font) palette['--ls-font-family'] = `${font}, system-ui, sans-serif`
   const css = ':root{' + Object.entries(palette).map(([k, v]) => `${k}:${v};`).join('') + '}'
   let style = document.getElementById('skh-theme-vars') as HTMLStyleElement | null
   if (!style) {
@@ -170,7 +172,7 @@ export interface PanelHandlers {
   onSync: () => void | Promise<void>
   onRebind: () => void | Promise<void>
   /** Settle one status conflict; resolves to true when it can leave the list. */
-  onDecide: (conflict: StatusConflict, use: 'koreader' | 'logseq') => Promise<boolean>
+  onDecide: (conflict: StatusConflict, use: Side) => Promise<boolean>
 }
 
 export interface OpenPanelArgs extends PanelHandlers {
@@ -206,22 +208,15 @@ function fmtLastSync(iso: string | null): string {
 type Decide = PanelHandlers['onDecide']
 
 /**
- * List the books whose status differs, with a choice for each and for all.
- * Built with textContent: page names come from book files.
+ * Ask about the books whose status differs, in the same form as the card that
+ * automatic syncs show (conflictCard.ts).
  */
 function renderConflicts(root: HTMLElement, conflicts: StatusConflict[], decide: Decide, onEmpty: () => void): void {
-  root.replaceChildren()
   root.hidden = conflicts.length === 0
+  root.innerHTML = conflicts.length === 0 ? '' : conflictCardHtml(conflicts, [])
   if (conflicts.length === 0) return
 
-  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = ''): HTMLElementTagNameMap[K] => {
-    const node = document.createElement(tag)
-    node.className = className
-    node.textContent = text
-    return node
-  }
-
-  const run = async (chosen: StatusConflict[], use: 'koreader' | 'logseq') => {
+  const run = async (chosen: StatusConflict[], use: Side) => {
     root.querySelectorAll('button').forEach((b) => { b.disabled = true })
     const settled = new Set<StatusConflict>()
     for (const c of chosen) if (await decide(c, use)) settled.add(c)
@@ -229,49 +224,20 @@ function renderConflicts(root: HTMLElement, conflicts: StatusConflict[], decide:
     if (root.hidden || !root.isConnected) return
     const left = conflicts.filter((c) => !settled.has(c))
     renderConflicts(root, left, decide, onEmpty)
-    if (left.length > 0) root.querySelector('button')?.focus()
+    if (left.length > 0) root.querySelector<HTMLElement>('.skh-card-option')?.focus()
     else onEmpty()
   }
-  const choices = (targets: StatusConflict[], forWhat: string) => {
-    const box = el('div', 'skh-conflict-actions')
-    for (const [use, label] of [['logseq', "Keep Logseq's"], ['koreader', "Use KOReader's"]] as const) {
-      const button = el('button', 'skh-btn', label)
-      button.type = 'button'
-      button.setAttribute('aria-label', `${label} status for ${forWhat}`)
-      button.addEventListener('click', () => { void run(targets, use) })
-      box.append(button)
+
+  root.onclick = (e) => {
+    const button = (e.target as Element).closest('button')
+    if (!button) return
+    const { book, use } = button.dataset
+    if (use) void run(conflicts.filter((c) => book === undefined || c.pageName === book), use as Side)
+    else {
+      renderConflicts(root, [], decide, onEmpty)
+      onEmpty()
     }
-    return box
   }
-
-  const n = conflicts.length
-  const title = el('h2', '', `${n} book${n === 1 ? ' has' : 's have'} a different status in KOReader`)
-  title.id = 'skhConflictsTitle'
-  root.append(title)
-
-  for (const c of conflicts) {
-    const row = el('div', 'skh-conflict')
-    const info = el('div', 'skh-conflict-info')
-    info.append(
-      el('div', 'skh-conflict-name', c.pageName),
-      el('div', 'skh-muted', `Logseq: ${STATUS_LABEL[c.current]} · KOReader: ${STATUS_LABEL[c.device]}`),
-    )
-    row.append(info, choices([c], c.pageName))
-    root.append(row)
-  }
-
-  const foot = el('div', 'skh-conflict skh-conflict-all')
-  if (n > 1) {
-    foot.append(el('div', 'skh-conflict-info', 'For all books'), choices(conflicts, 'all books'))
-  }
-  const later = el('button', 'skh-link', 'Decide later')
-  later.type = 'button'
-  later.addEventListener('click', () => {
-    renderConflicts(root, [], decide, onEmpty)
-    onEmpty()
-  })
-  foot.append(later)
-  root.append(foot)
   root.scrollIntoView({ block: 'nearest' })
 }
 
@@ -298,6 +264,7 @@ export async function openPanel(args: OpenPanelArgs): Promise<OpenPanelResult> {
   const syncDisabled = !state.directoryName || !matches
 
   const appHtml = `
+    <style>${QUESTION_STYLE}</style>
     <dialog id="skhDialog" class="skh-dialog">
       <div class="skh-head">
         <h1>Sync KOReader Highlights</h1>
@@ -314,7 +281,7 @@ export async function openPanel(args: OpenPanelArgs): Promise<OpenPanelResult> {
         <button id="skhRebind" class="skh-btn" type="button">${rebindLabel}</button>
         <button id="skhSync" class="skh-primary" type="button"${syncDisabled ? ' disabled' : ''}>Sync now</button>
       </div>
-      <section id="skhConflicts" class="skh-conflicts" aria-labelledby="skhConflictsTitle" hidden></section>
+      <section id="skhConflicts" class="skh-conflicts" aria-label="Reading status" hidden></section>
       <pre id="skhLog" class="skh-log" aria-live="polite"></pre>
       <div class="skh-foot">
         <button id="skhOpenSettings" class="skh-link" type="button">Open plugin settings…</button>

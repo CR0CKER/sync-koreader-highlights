@@ -86,23 +86,12 @@
       .skh-primary[disabled] { opacity: 0.5; cursor: not-allowed; }
 
       .skh-conflicts {
-        margin: 14px 0 4px; padding: 12px;
-        border: 1px solid var(--ls-border-color); border-radius: 8px;
+        margin: 14px 0 4px; padding: 14px;
+        border: 1px solid var(--ls-border-color); border-radius: 12px;
+        line-height: 1.35;
       }
       .skh-conflicts[hidden] { display: none; }
-      .skh-conflicts h2 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
-      .skh-conflicts .skh-muted { color: var(--ls-secondary-text-color); font-size: 12px; }
-      .skh-conflict {
-        display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap;
-        padding: 8px 0;
-      }
-      .skh-conflict + .skh-conflict { border-top: 1px solid var(--ls-border-color); }
-      .skh-conflict-info { flex: 1 1 180px; min-width: 0; }
-      .skh-conflict-name { font-weight: 600; overflow-wrap: anywhere; }
-      .skh-conflict-actions { display: flex; gap: 6px; }
-      .skh-conflict-actions .skh-btn { padding: 6px 10px; }
-      .skh-conflict-all { padding-bottom: 0; }
-      .skh-conflict-all .skh-link { margin-left: auto; }
+      .skh-conflicts button[disabled] { opacity: 0.5; cursor: default; }
 
       .skh-log {
         background: var(--ls-secondary-background-color);
