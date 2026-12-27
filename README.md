@@ -315,9 +315,10 @@ sync. Choose **Keep Logseq's** or **Use KOReader's** for each book or for
 all of them. **Decide later** leaves them for the next sync.
 
 After an automatic sync, the same question appears in a small card in the
-bottom-right corner of Logseq, so you can keep typing. If you close it, it
-comes back only when another book differs, when a status changes, or after
-you restart Logseq. **Sync now** always asks again.
+bottom-right corner of Logseq, so you can keep typing. Click the status that
+is right, or use one side for all books. If you close the card, it comes
+back only when another book differs, when a status changes, or after you
+restart Logseq. **Sync now** always asks again.
 
 ## Loading in Logseq
 

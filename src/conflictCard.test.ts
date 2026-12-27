@@ -9,16 +9,17 @@ const saved: Decision = { settled: true, message: 'saved' }
 describe('conflictCardHtml', () => {
   it('asks about one book, without a choice for all', () => {
     const html = conflictCardHtml([a], [])
-    expect(html).toContain('1 book has a different status in KOReader')
-    expect(html).toContain('Logseq: Read · KOReader: Reading')
-    expect(html).not.toContain('For all books')
+    expect(html).toContain('Which status is right?')
+    expect(html).toContain('aria-label="Book A: Read, from Logseq"')
+    expect(html).toContain('aria-label="Book A: Reading, from KOReader"')
+    expect(html).not.toContain('Use for all')
     expect(html).toContain('Decide later')
   })
 
   it('adds a choice for all books when there are several', () => {
     const html = conflictCardHtml([a, b], [])
-    expect(html).toContain('2 books have a different status in KOReader')
-    expect(html).toContain('For all books')
+    expect(html).toContain('Which statuses are right?')
+    expect(html).toContain('Use for all 2')
   })
 
   it('escapes page names and messages, in text and in attributes', () => {
