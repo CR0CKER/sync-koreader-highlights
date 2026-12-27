@@ -23,6 +23,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Auto-sync interval** works after a Logseq restart. Unless the launch sync
+  was on too, every interval sync failed silently until you clicked
+  **Sync now**. Now your first click or key press in Logseq is enough.
 - Double quotes and backslashes in KOReader's titles, highlights, notes,
   chapters and tags no longer show up in Logseq with an extra backslash
   (`\"`), and paragraph breaks no longer leave one behind. A book with quotes

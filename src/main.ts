@@ -12,6 +12,7 @@ import { INDEX_PAGE_NAME, SyncResult, applyStatusChoice, resetSyncState, runSync
 import { CONFLICT_CHOICES, ConflictPolicy, STATUS_LABEL, StatusConflict, conflictPolicy } from './status'
 import { CARD_KEY, CARD_STYLE, Decision, Side, createConflictCard } from './conflictCard'
 import { BoundGraph, clearBoundGraph, getBookIdsMap, getBoundGraph, setBoundGraph } from './storage'
+import { ensureReadPermission, grantOnActivation } from './access'
 import { openPanel as openPanelUI, OpenPanelResult, PanelState, watchTheme } from './panel'
 import pkg from '../package.json'
 
@@ -36,7 +37,7 @@ const SETTINGS_SCHEMA: SettingSchemaDesc[] = [
   {
     key: 'autoSyncIntervalMinutes',
     title: 'Auto-sync interval (minutes)',
-    description: 'Run a sync automatically every N minutes. Set to 0 to disable. Each automatic sync only runs if a persisted directory handle is available; a no-op on packaged installs.',
+    description: 'Run a sync automatically every N minutes. Set to 0 to disable. Needs a remembered directory. After a Logseq restart, automatic syncs start once you click or type in Logseq.',
     type: 'number',
     default: 0,
   },
@@ -165,27 +166,6 @@ async function persistHandle(handle: any): Promise<void> {
 async function clearCachedHandle(): Promise<void> {
   pickerCache.handle = null
   try { await idbDel(PICKER_HANDLE_KEY) } catch {}
-}
-
-/**
- * Ensure read permission on a real FSA handle. Must be called from a
- * user-activation context (e.g. the Sync button's click handler) so
- * Chromium will show its permission prompt when permission has lapsed
- * across a Logseq restart. Returns true if granted, false otherwise.
- * Fake input-fallback handles always return true — they hold File
- * objects directly and need no permission.
- */
-async function ensureReadPermission(handle: any): Promise<boolean> {
-  if (!handle || handle.__fakeFsHandle) return true
-  try {
-    const current = await handle.queryPermission?.({ mode: 'read' })
-    if (current === 'granted') return true
-    const granted = await handle.requestPermission?.({ mode: 'read' })
-    return granted === 'granted'
-  } catch (e) {
-    console.warn('sync-koreader-highlights: ensureReadPermission threw', e)
-    return false
-  }
 }
 
 /**
@@ -543,6 +523,36 @@ async function decideConflict(conflict: StatusConflict, use: Side): Promise<Deci
   }
 }
 
+let accessRenewal: Promise<boolean> | null = null
+
+/** Get the remembered folder readable for automatic syncs, waiting for a click if need be. */
+function renewFolderAccess(): Promise<boolean> {
+  accessRenewal ??= waitForFolderAccess().finally(() => { accessRenewal = null })
+  return accessRenewal
+}
+
+async function waitForFolderAccess(): Promise<boolean> {
+  const handle = pickerCache.handle
+  // A folder from the <input> fallback can't be read again in the background.
+  if (!handle || handle.__fakeFsHandle) return false
+  // Don't ask for access while another graph is open.
+  if (!(await checkGraphGate({ bindIfUnbound: false })).ok) return false
+  try {
+    const state = await handle.queryPermission?.({ mode: 'read' })
+    console.log('sync-koreader-highlights: folder permission =', state)
+    if (state !== 'prompt') return state === 'granted'
+  } catch (e) {
+    console.warn('sync-koreader-highlights: queryPermission threw', e)
+    return false
+  }
+  const targets: EventTarget[] = [window]
+  try {
+    void window.parent.document // throws when cross-origin
+    if (window.parent !== window) targets.push(window.parent)
+  } catch { /* cross-origin */ }
+  return grantOnActivation(() => pickerCache.handle, targets)
+}
+
 let intervalHandle: number | null = null
 
 function applyAutoSyncInterval(): void {
@@ -552,6 +562,8 @@ function applyAutoSyncInterval(): void {
   }
   const minutes = Number(logseq.settings?.autoSyncIntervalMinutes ?? 0)
   if (!Number.isFinite(minutes) || minutes <= 0) return
+  // Otherwise every tick after a restart finds the folder locked.
+  void renewFolderAccess()
   const ms = Math.max(1, Math.floor(minutes)) * 60 * 1000
   intervalHandle = window.setInterval(() => {
     void backgroundSync()
@@ -638,6 +650,7 @@ async function bootstrap() {
     logseq.App.onCurrentGraphChanged(() => {
       conflictCard.hide()
       void refreshPanelGraph()
+      applyAutoSyncInterval()
     })
   } catch (e) {
     console.warn('sync-koreader-highlights: onCurrentGraphChanged subscription failed', e)
@@ -755,69 +768,14 @@ async function bootstrap() {
 }
 
 /**
- * Best-effort auto-sync on launch. Only fires when a real FSA handle
- * is cached AND its permission can be re-granted without user
- * activation (Chromium often re-grants silently after previous
- * approval). Fake handles from the <input> fallback are skipped
- * because they don't persist across plugin reloads anyway. Needs a
- * same-origin plugin iframe, which installed plugins have in Logseq OG
- * (checked 2026-12-26); there the permission is "prompt" after a restart
- * and the first click or key press in Logseq re-grants it.
+ * Auto-sync on launch: runs once the folder is readable, which after a restart
+ * takes a click or key press in Logseq. Needs a same-origin plugin iframe,
+ * which installed plugins have in Logseq OG (checked 2026-12-26).
  */
 async function scheduleLaunchSync(): Promise<void> {
   await new Promise((r) => setTimeout(r, 1500))
-  const handle = pickerCache.handle
-  if (!handle || handle.__fakeFsHandle) {
-    console.log('sync-koreader-highlights: launch sync skipped — no real cached handle')
-    return
-  }
-  // Skip cleanly when the open graph isn't the bound one, so we don't
-  // register activation listeners or prompt for permission off-target.
-  if (!(await checkGraphGate({ bindIfUnbound: false })).ok) {
-    console.log('sync-koreader-highlights: launch sync skipped — not the bound graph')
-    return
-  }
-  try {
-    const perm = await handle.queryPermission?.({ mode: 'read' })
-    console.log('sync-koreader-highlights: launch handle permission =', perm)
-    if (perm === 'granted') {
-      void backgroundSync()
-      return
-    }
-  } catch (e) {
-    console.warn('sync-koreader-highlights: launch queryPermission threw', e)
-    return
-  }
-
-  console.log('sync-koreader-highlights: deferring launch sync to next user activation')
-  let triggered = false
-  const onActivation = async () => {
-    if (triggered) return
-    triggered = true
-    try {
-      const granted = await ensureReadPermission(handle)
-      console.log('sync-koreader-highlights: deferred ensureReadPermission =', granted)
-      if (granted) {
-        void backgroundSync()
-      }
-    } finally {
-      detach()
-    }
-  }
-  const detach = () => {
-    window.removeEventListener('pointerdown', onActivation, true)
-    window.removeEventListener('keydown', onActivation, true)
-    try {
-      window.parent?.removeEventListener?.('pointerdown', onActivation, true)
-      window.parent?.removeEventListener?.('keydown', onActivation, true)
-    } catch { /* cross-origin */ }
-  }
-  window.addEventListener('pointerdown', onActivation, true)
-  window.addEventListener('keydown', onActivation, true)
-  try {
-    window.parent?.addEventListener('pointerdown', onActivation, true)
-    window.parent?.addEventListener('keydown', onActivation, true)
-  } catch { /* cross-origin */ }
+  if (await renewFolderAccess()) await backgroundSync()
+  else console.log('sync-koreader-highlights: launch sync skipped, folder not readable')
 }
 
 logseq.ready(bootstrap).catch(console.error)

@@ -435,15 +435,11 @@ the File System Access API, which Chromium drops the read
 permission for on every Logseq restart. To re-grant permission
 the plugin needs to call `requestPermission` *inside a user-
 activation context* (i.e. a click or keypress event). So the
-launch sync waits for your first click or key press in Logseq
-and runs then. In Logseq OG that works without a prompt, also
-for an installed plugin. Where it doesn't, the auto-sync
-silently fails; open the panel and click **Sync now** instead.
-
-The interval setting only runs while permission is granted in
-this session. Turn on **Auto-sync on Logseq launch** as well, so
-that your first click restores it, or click **Sync now** once
-after each restart.
+plugin uses your first click or key press in Logseq: the launch
+sync runs right then, and interval syncs work from then on. In
+Logseq OG that needs no prompt, also for an installed plugin.
+Where it doesn't work, automatic syncs silently fail; open the
+panel and click **Sync now** instead.
 
 ## Build
 
