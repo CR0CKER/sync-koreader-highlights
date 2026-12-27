@@ -10,6 +10,7 @@ from a real library or graph.
 | The Odyssey | a page with that name already exists; the user's note on it must survive |
 | Field Notes (PDF) | PDF positions as page-coordinate tables (#24) |
 | Slow Reading/Fast Thinking | the graph has `Slow Reading, Fast Thinking`; since #45 the highlights go onto that page (v0.1.8 and earlier made a second page) |
+| The "Quiet" Hour | quotes, a backslash and a line break in the title, highlight, note and chapter; must land on the existing page, without stray backslashes, and set it to reading |
 | Unopened | a stub sidecar with no `doc_props`; skipped |
 
 Reading status. These books have no highlights; "record" is `koreader-status::`:

@@ -21,6 +21,15 @@ versions follow [Semantic Versioning](https://semver.org/).
   installed plugins can't remember the folder. In Logseq OG they can, and
   automatic syncs work there after your first click.
 
+### Fixed
+
+- Double quotes and backslashes in KOReader's titles, highlights, notes,
+  chapters and tags no longer show up in Logseq with an extra backslash
+  (`\"`), and paragraph breaks no longer leave one behind. A book with quotes
+  in its title now finds its existing page, so its reading status syncs too.
+  Highlights already in Logseq are corrected the next time that book's
+  highlights change in KOReader.
+
 ## [0.2.0] – 2026-12-26
 
 ### Added

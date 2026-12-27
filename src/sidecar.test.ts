@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSidecar, sidecarKey, walkSidecars, KoreaderSidecar } from './sidecar'
+import { parseSidecar, sidecarKey, unescapeLua, walkSidecars } from './sidecar'
 
 /**
  * KOReader sidecars are `return { … }` Lua tables. These fixtures mirror
@@ -173,14 +173,74 @@ describe('parseSidecar', () => {
   })
 })
 
+describe('escaped strings', () => {
+  // String.raw: the backslashes below are in the sidecar file, as KOReader writes them.
+  const sidecar = (md5 = '["partial_md5_checksum"] = "abc",') => parseSidecar(String.raw`return {
+    ["doc_props"] = {
+      ["title"] = "The \"Quiet\" Hour",
+      ["authors"] = "Ann \"Ace\" Lee\
+Bo Ray",
+      ["keywords"] = "\"new\" wave\
+essays",
+    },
+    ["annotations"] = { [1] = {
+      ["text"] = "She said \"no\".\
+C:\\new\\table",
+      ["note"] = "a \"note\"",
+      ["chapter"] = "\"One\"",
+      ["datetime"] = "2026-01-02 10:00:00", ["pos0"] = "p0", ["pos1"] = "p1",
+    } },
+    ${md5}
+  }`)!
+
+  it('reads quotes, backslashes and line breaks as plain text', () => {
+    const s = sidecar()
+    expect(s.title).toBe('The "Quiet" Hour')
+    expect(s.authors).toEqual(['Ann "Ace" Lee', 'Bo Ray'])
+    expect(s.keywords).toEqual(['"new" wave', 'essays'])
+    expect(s.highlights[0]).toMatchObject({
+      text: 'She said "no".\nC:\\new\\table',
+      note: 'a "note"',
+      chapter: '"One"',
+    })
+  })
+
+  // Different ids would make the next sync rebuild the page's highlights.
+  it('keeps the ids that earlier versions stored', () => {
+    expect(sidecar().highlights[0].id).toBe(
+      '2026-01-02 10:00:00|p0|p1|She said \\"no\\".\\\nC:\\\\new\\\\table',
+    )
+  })
+
+  it('keeps the book key that earlier versions stored when there is no checksum', () => {
+    expect(sidecarKey(sidecar(''))).toBe('meta:Ann \\"Ace\\" Lee,Bo Ray|||The \\"Quiet\\" Hour')
+  })
+})
+
+describe('unescapeLua', () => {
+  it.each([
+    [String.raw`no escapes: é “quoted”`, 'no escapes: é “quoted”'],
+    [String.raw`\"a\" \'b\'`, `"a" 'b'`],
+    [String.raw`C:\\new`, 'C:\\new'],
+    [String.raw`a\nb\tc`, 'a\nb\tc'],
+    ['a\\\nb', 'a\nb'],
+    [String.raw`a\13\10b\r\nc\rd`, 'a\nb\nc\nd'],
+    [String.raw`\0651`, 'A1'],
+    [String.raw`caf\195\169 \xE2\x80\x9C \u{1F600}`, 'café “ 😀'],
+    ['a\\z  \n  b', 'ab'],
+  ])('decodes %j', (raw, expected) => {
+    expect(unescapeLua(raw)).toBe(expected)
+  })
+})
+
 describe('sidecarKey', () => {
   it('prefers the content md5 when present (stable across file moves)', () => {
-    const s = { title: 'T', authors: ['A'], partialMd5: 'deadbeef', highlights: [] } as KoreaderSidecar
+    const s = parseSidecar('return { ["doc_props"] = { ["title"] = "T", ["authors"] = "A" }, ["partial_md5_checksum"] = "deadbeef" }')!
     expect(sidecarKey(s)).toBe('md5:deadbeef')
   })
 
   it('falls back to author+title metadata when no md5 is present', () => {
-    const s = { title: 'T', authors: ['A'], highlights: [] } as KoreaderSidecar
+    const s = parseSidecar('return { ["doc_props"] = { ["title"] = "T", ["authors"] = "A" } }')!
     expect(sidecarKey(s)).toBe('meta:A|||T')
   })
 })
