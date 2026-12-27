@@ -6,6 +6,33 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] – 2026-12-27
+
+### Added
+
+- When an automatic sync finds a book whose reading status differs, a small
+  card in the bottom-right corner of Logseq asks which one to use. Until now
+  a notice told you to open the sync panel. The card doesn't take the
+  cursor, and once closed it returns only for something new.
+
+### Changed
+
+- The README and the **Remember Koreader directory** setting said that
+  installed plugins can't remember the folder. In Logseq OG they can, and
+  automatic syncs work there after your first click.
+
+### Fixed
+
+- **Auto-sync interval** works after a Logseq restart. Unless the launch sync
+  was on too, every interval sync failed silently until you clicked
+  **Sync now**. Now your first click or key press in Logseq is enough.
+- Double quotes and backslashes in KOReader's titles, highlights, notes,
+  chapters and tags no longer show up in Logseq with an extra backslash
+  (`\"`), and paragraph breaks no longer leave one behind. A book with quotes
+  in its title now finds its existing page, so its reading status syncs too.
+  Highlights already in Logseq are corrected the next time that book's
+  highlights change in KOReader.
+
 ## [0.2.0] – 2026-12-26
 
 ### Added

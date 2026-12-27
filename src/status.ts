@@ -68,13 +68,16 @@ export interface StatusConflict {
 }
 
 /**
- * Whether any of these conflicts isn't in `seen` yet; adds them all. Keeps
- * automatic syncs from repeating a notice the user has already had.
+ * Whether any of these conflicts isn't in `seen` yet. Afterwards `seen` holds
+ * exactly these, so one that goes away and comes back counts as new. Keeps
+ * automatic syncs from repeating a question the user has already had.
  */
 export function hasNewConflict(conflicts: StatusConflict[], seen: Set<string>): boolean {
-  const before = seen.size
-  for (const c of conflicts) seen.add(JSON.stringify([c.pageName, c.current, c.device]))
-  return seen.size > before
+  const keys = conflicts.map((c) => JSON.stringify([c.pageName, c.current, c.device]))
+  const isNew = keys.some((k) => !seen.has(k))
+  seen.clear()
+  for (const k of keys) seen.add(k)
+  return isNew
 }
 
 export type ConflictPolicy = 'ask' | 'koreader' | 'logseq'

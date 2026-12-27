@@ -9,8 +9,10 @@ import {
   Templates,
 } from './render'
 import { INDEX_PAGE_NAME, SyncResult, applyStatusChoice, resetSyncState, runSync } from './sync'
-import { CONFLICT_CHOICES, ConflictPolicy, STATUS_LABEL, StatusConflict, conflictPolicy, hasNewConflict } from './status'
+import { CONFLICT_CHOICES, ConflictPolicy, STATUS_LABEL, StatusConflict, conflictPolicy } from './status'
+import { CARD_KEY, CARD_STYLE, Decision, Side, createConflictCard } from './conflictCard'
 import { BoundGraph, clearBoundGraph, getBookIdsMap, getBoundGraph, setBoundGraph } from './storage'
+import { ensureReadPermission, grantOnActivation } from './access'
 import { openPanel as openPanelUI, OpenPanelResult, PanelState, watchTheme } from './panel'
 import pkg from '../package.json'
 
@@ -21,7 +23,7 @@ const SETTINGS_SCHEMA: SettingSchemaDesc[] = [
   {
     key: 'rememberDirectory',
     title: 'Remember Koreader directory',
-    description: 'Cache the directory handle so the picker is skipped on subsequent syncs. Only works on Logseq builds that load the plugin same-origin with the host window (typically dev-mode "load unpacked plugin"). On packaged/marketplace installs the plugin runs in a cross-origin iframe and the directory must be re-selected from the panel each session.',
+    description: 'Keep the chosen directory across Logseq restarts, so you don\'t have to pick it again. Automatic syncs need this. Works in Logseq OG; in Logseq builds that don\'t give plugins access to the folder picker, you have to choose the directory again each session.',
     type: 'boolean',
     default: true,
   },
@@ -35,7 +37,7 @@ const SETTINGS_SCHEMA: SettingSchemaDesc[] = [
   {
     key: 'autoSyncIntervalMinutes',
     title: 'Auto-sync interval (minutes)',
-    description: 'Run a sync automatically every N minutes. Set to 0 to disable. Each automatic sync only runs if a persisted directory handle is available; a no-op on packaged installs.',
+    description: 'Run a sync automatically every N minutes. Set to 0 to disable. Needs a remembered directory. After a Logseq restart, automatic syncs start once you click or type in Logseq.',
     type: 'number',
     default: 0,
   },
@@ -136,9 +138,6 @@ function describeResult(result: SyncResult): string {
   const newHighlightCount = result.updatedBooks.reduce((a, b) => a + b.addedCount, 0)
   const parts = [`${result.newBooks.length} new book(s)`, `${newHighlightCount} new highlight(s)`]
   if (result.statusChanges.length > 0) parts.push(`${result.statusChanges.length} reading status(es) updated`)
-  if (result.statusConflicts.length > 0) {
-    parts.push(`${result.statusConflicts.length} reading status(es) to decide in the sync panel`)
-  }
   return parts.join(', ')
 }
 
@@ -167,27 +166,6 @@ async function persistHandle(handle: any): Promise<void> {
 async function clearCachedHandle(): Promise<void> {
   pickerCache.handle = null
   try { await idbDel(PICKER_HANDLE_KEY) } catch {}
-}
-
-/**
- * Ensure read permission on a real FSA handle. Must be called from a
- * user-activation context (e.g. the Sync button's click handler) so
- * Chromium will show its permission prompt when permission has lapsed
- * across a Logseq restart. Returns true if granted, false otherwise.
- * Fake input-fallback handles always return true — they hold File
- * objects directly and need no permission.
- */
-async function ensureReadPermission(handle: any): Promise<boolean> {
-  if (!handle || handle.__fakeFsHandle) return true
-  try {
-    const current = await handle.queryPermission?.({ mode: 'read' })
-    if (current === 'granted') return true
-    const granted = await handle.requestPermission?.({ mode: 'read' })
-    return granted === 'granted'
-  } catch (e) {
-    console.warn('sync-koreader-highlights: ensureReadPermission threw', e)
-    return false
-  }
 }
 
 /**
@@ -421,6 +399,8 @@ async function runSyncFromPanel(): Promise<void> {
     return
   }
   syncInFlight = true
+  // The panel asks about the same books when it's done.
+  conflictCard.hide()
   panel.setSyncing(true)
   panel.clearLog()
   panel.appendLog(`Starting sync against "${handle.name}"…`)
@@ -433,13 +413,16 @@ async function runSyncFromPanel(): Promise<void> {
       statusPolicy: statusPolicy(),
       onProgress: (msg) => panel?.appendLog(msg),
     })
+    const open = result.statusConflicts.length
     const summary =
       `Done — ${describeResult(result)}, ` +
+      (open > 0 ? `${open} reading status(es) to decide in the sync panel, ` : '') +
       `${result.skippedStubs} stub(s) skipped` +
       (result.errors.length > 0 ? `, ${result.errors.length} error(s) (see console)` : '.')
     panel.appendLog(summary)
     for (const c of result.statusChanges) panel.appendLog(`${c.pageName} → ${STATUS_LABEL[c.to]}`)
     panel.setConflicts(result.statusConflicts)
+    conflictCard.askedElsewhere(result.statusConflicts)
     const nowIso = new Date().toISOString()
     panelState.lastSync = nowIso
     panel.setLastSync(nowIso)
@@ -455,8 +438,16 @@ async function runSyncFromPanel(): Promise<void> {
   }
 }
 
-/** Conflicts an automatic sync has already mentioned since Logseq started. */
-const announcedConflicts = new Set<string>()
+/** Asks about conflicts an automatic sync found, in the corner of Logseq's window. */
+const conflictCard = createConflictCard((html) => {
+  // Logseq removes the element on a null template; its types only allow strings.
+  logseq.provideUI({
+    key: CARD_KEY,
+    path: 'body',
+    template: html as string,
+    attrs: { role: 'region', 'aria-label': 'KOReader reading status' },
+  })
+}, decideConflict)
 
 /**
  * Background sync entry point. Used by `applyAutoSyncInterval` and
@@ -465,7 +456,7 @@ const announcedConflicts = new Set<string>()
  * on failure — there's no user-facing surface to update.
  */
 async function backgroundSync(): Promise<void> {
-  if (syncInFlight) return
+  if (syncInFlight || conflictCard.busy) return
   const handle = pickerCache.handle
   if (!handle || handle.__fakeFsHandle) return
   // Never auto-bind in the background — only sync if the open graph is
@@ -492,10 +483,10 @@ async function backgroundSync(): Promise<void> {
     panel?.setLastSync(nowIso)
     logseq.updateSettings({ [LAST_SYNC_KEY]: nowIso })
     const changes = [result.newBooks, result.updatedBooks, result.statusChanges]
-    const newConflict = hasNewConflict(result.statusConflicts, announcedConflicts)
-    if (newConflict || changes.some((c) => c.length > 0)) {
-      const hint = result.statusConflicts.length > 0 ? ' Open it and click "Sync now".' : ''
-      await logseq.UI.showMsg(`Sync done — ${describeResult(result)}.${hint}`, 'success')
+    // The user may have switched graphs during the sync.
+    if ((await checkGraphGate({ bindIfUnbound: false })).ok) conflictCard.update(result.statusConflicts)
+    if (changes.some((c) => c.length > 0)) {
+      await logseq.UI.showMsg(`Sync done — ${describeResult(result)}.`, 'success')
     }
   } catch (e: any) {
     console.error('sync-koreader-highlights: background sync failed', e)
@@ -504,31 +495,62 @@ async function backgroundSync(): Promise<void> {
   }
 }
 
-/** Settle one conflict from the panel. Returns true once it needs no more input. */
-async function decideConflict(conflict: StatusConflict, use: 'koreader' | 'logseq'): Promise<boolean> {
+/** Settle one conflict, from the panel or the card. */
+async function decideConflict(conflict: StatusConflict, use: Side): Promise<Decision> {
+  const name = conflict.pageName
   if (syncInFlight) {
-    panel?.appendLog(`${conflict.pageName}: a sync is still running. Try again in a moment.`)
-    return false
+    return { settled: false, problem: true, message: `${name}: a sync is still running. Try again in a moment.` }
   }
   // The user may have switched graphs while the question was open.
   if (!(await checkGraphGate({ bindIfUnbound: false })).ok) {
-    panel?.appendLog(`${conflict.pageName}: not changed. Open the bound graph and sync again.`)
-    return false
+    return { settled: false, problem: true, message: `${name}: not changed. Open the bound graph and sync again.` }
   }
   try {
-    const done = await applyStatusChoice(conflict, use)
-    const kept = STATUS_LABEL[use === 'koreader' ? conflict.device : conflict.current]
-    panel?.appendLog(
-      done
-        ? `${conflict.pageName}: ${use === 'koreader' ? 'set to' : 'kept as'} ${kept}`
-        : `${conflict.pageName}: its status changed in the meantime, so nothing was written. Sync again to compare.`,
-    )
-    return true
+    if (!(await applyStatusChoice(conflict, use))) {
+      return {
+        settled: true,
+        problem: true,
+        message: `${name}: its status changed in the meantime, so nothing was written. The next sync compares again.`,
+      }
+    }
+    const message = use === 'koreader'
+      ? `${name}: set to ${STATUS_LABEL[conflict.device]}`
+      : `${name}: kept as ${STATUS_LABEL[conflict.current]}`
+    return { settled: true, message }
   } catch (e) {
-    console.error('sync-koreader-highlights: status choice failed for', conflict.pageName, e)
-    panel?.appendLog(`${conflict.pageName}: could not write the status (${e})`)
+    console.error('sync-koreader-highlights: status choice failed for', name, e)
+    return { settled: false, problem: true, message: `${name}: could not write the status (${e})` }
+  }
+}
+
+let accessRenewal: Promise<boolean> | null = null
+
+/** Get the remembered folder readable for automatic syncs, waiting for a click if need be. */
+function renewFolderAccess(): Promise<boolean> {
+  accessRenewal ??= waitForFolderAccess().finally(() => { accessRenewal = null })
+  return accessRenewal
+}
+
+async function waitForFolderAccess(): Promise<boolean> {
+  const handle = pickerCache.handle
+  // A folder from the <input> fallback can't be read again in the background.
+  if (!handle || handle.__fakeFsHandle) return false
+  // Don't ask for access while another graph is open.
+  if (!(await checkGraphGate({ bindIfUnbound: false })).ok) return false
+  try {
+    const state = await handle.queryPermission?.({ mode: 'read' })
+    console.log('sync-koreader-highlights: folder permission =', state)
+    if (state !== 'prompt') return state === 'granted'
+  } catch (e) {
+    console.warn('sync-koreader-highlights: queryPermission threw', e)
     return false
   }
+  const targets: EventTarget[] = [window]
+  try {
+    void window.parent.document // throws when cross-origin
+    if (window.parent !== window) targets.push(window.parent)
+  } catch { /* cross-origin */ }
+  return grantOnActivation(() => pickerCache.handle, targets)
 }
 
 let intervalHandle: number | null = null
@@ -540,6 +562,8 @@ function applyAutoSyncInterval(): void {
   }
   const minutes = Number(logseq.settings?.autoSyncIntervalMinutes ?? 0)
   if (!Number.isFinite(minutes) || minutes <= 0) return
+  // Otherwise every tick after a restart finds the folder locked.
+  void renewFolderAccess()
   const ms = Math.max(1, Math.floor(minutes)) * 60 * 1000
   intervalHandle = window.setInterval(() => {
     void backgroundSync()
@@ -562,6 +586,7 @@ async function rebindToCurrentGraph(): Promise<void> {
   const changed = !!prev && prev.url !== current.url
   await setBoundGraph(current)
   if (changed) {
+    conflictCard.hide()
     await resetSyncState()
     panel?.appendLog(`Re-bound to "${current.name}". Tracked sync state was reset (pages in "${prev!.name}" left as-is).`)
   } else {
@@ -589,7 +614,12 @@ async function openPanel(): Promise<void> {
       },
       onSync: () => runSyncFromPanel(),
       onRebind: () => rebindToCurrentGraph(),
-      onDecide: decideConflict,
+      onDecide: async (conflict, use) => {
+        const { settled, message } = await decideConflict(conflict, use)
+        panel?.appendLog(message)
+        if (settled) conflictCard.drop(conflict.pageName)
+        return settled
+      },
     })
     // Apply the freshly-read graph state to the just-built dialog.
     panel.setGraphInfo(panelState.boundGraphName, panelState.currentGraphName)
@@ -617,7 +647,11 @@ async function bootstrap() {
   if (initialGraph) panelState.currentGraphName = initialGraph.name
 
   try {
-    logseq.App.onCurrentGraphChanged(() => { void refreshPanelGraph() })
+    logseq.App.onCurrentGraphChanged(() => {
+      conflictCard.hide()
+      void refreshPanelGraph()
+      applyAutoSyncInterval()
+    })
   } catch (e) {
     console.warn('sync-koreader-highlights: onCurrentGraphChanged subscription failed', e)
   }
@@ -633,7 +667,13 @@ async function bootstrap() {
 
   logseq.provideModel({
     openPanel() { openPanel() },
+    skhCardChoose({ dataset }: { dataset: { book?: string; use: Side } }) {
+      void conflictCard.choose(dataset.book, dataset.use)
+    },
+    skhCardClose() { conflictCard.hide() },
   })
+  logseq.provideStyle({ key: CARD_KEY, style: CARD_STYLE })
+  logseq.beforeunload(async () => { conflictCard.hide() })
 
   logseq.App.registerUIItem('toolbar', {
     // Logseq uses the toolbar key in CSS selectors for the plugin
@@ -701,6 +741,7 @@ async function bootstrap() {
     { key: 'sync-koreader-highlights-unbind-graph', label: 'Sync Koreader Highlights: unbind graph' },
     async () => {
       await clearBoundGraph()
+      conflictCard.hide()
       await refreshPanelGraph()
       await logseq.UI.showMsg('Sync Koreader Highlights: graph unbound. Next sync re-binds to the open graph.', 'success')
     },
@@ -727,68 +768,14 @@ async function bootstrap() {
 }
 
 /**
- * Best-effort auto-sync on launch. Only fires when a real FSA handle
- * is cached AND its permission can be re-granted without user
- * activation (Chromium often re-grants silently after previous
- * approval). Fake handles from the <input> fallback are skipped
- * because they don't persist across plugin reloads anyway. This path
- * is effectively dev-mode-only / same-origin-only — packaged installs
- * never persist a real handle.
+ * Auto-sync on launch: runs once the folder is readable, which after a restart
+ * takes a click or key press in Logseq. Needs a same-origin plugin iframe,
+ * which installed plugins have in Logseq OG (checked 2026-12-26).
  */
 async function scheduleLaunchSync(): Promise<void> {
   await new Promise((r) => setTimeout(r, 1500))
-  const handle = pickerCache.handle
-  if (!handle || handle.__fakeFsHandle) {
-    console.log('sync-koreader-highlights: launch sync skipped — no real cached handle')
-    return
-  }
-  // Skip cleanly when the open graph isn't the bound one, so we don't
-  // register activation listeners or prompt for permission off-target.
-  if (!(await checkGraphGate({ bindIfUnbound: false })).ok) {
-    console.log('sync-koreader-highlights: launch sync skipped — not the bound graph')
-    return
-  }
-  try {
-    const perm = await handle.queryPermission?.({ mode: 'read' })
-    console.log('sync-koreader-highlights: launch handle permission =', perm)
-    if (perm === 'granted') {
-      void backgroundSync()
-      return
-    }
-  } catch (e) {
-    console.warn('sync-koreader-highlights: launch queryPermission threw', e)
-    return
-  }
-
-  console.log('sync-koreader-highlights: deferring launch sync to next user activation')
-  let triggered = false
-  const onActivation = async () => {
-    if (triggered) return
-    triggered = true
-    try {
-      const granted = await ensureReadPermission(handle)
-      console.log('sync-koreader-highlights: deferred ensureReadPermission =', granted)
-      if (granted) {
-        void backgroundSync()
-      }
-    } finally {
-      detach()
-    }
-  }
-  const detach = () => {
-    window.removeEventListener('pointerdown', onActivation, true)
-    window.removeEventListener('keydown', onActivation, true)
-    try {
-      window.parent?.removeEventListener?.('pointerdown', onActivation, true)
-      window.parent?.removeEventListener?.('keydown', onActivation, true)
-    } catch { /* cross-origin */ }
-  }
-  window.addEventListener('pointerdown', onActivation, true)
-  window.addEventListener('keydown', onActivation, true)
-  try {
-    window.parent?.addEventListener('pointerdown', onActivation, true)
-    window.parent?.addEventListener('keydown', onActivation, true)
-  } catch { /* cross-origin */ }
+  if (await renewFolderAccess()) await backgroundSync()
+  else console.log('sync-koreader-highlights: launch sync skipped, folder not readable')
 }
 
 logseq.ready(bootstrap).catch(console.error)

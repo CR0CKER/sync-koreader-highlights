@@ -174,6 +174,7 @@ describe('renderHighlight (default template)', () => {
 describe('renderBookHeaderProperties (default template)', () => {
   it('produces author / full-title / category and decodes HTML in the summary', () => {
     const sidecar = {
+      metaKey: 'meta',
       title: 'The Odyssey',
       authors: ['Homer'],
       keywords: ['epic'],

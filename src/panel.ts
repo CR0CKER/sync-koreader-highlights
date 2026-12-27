@@ -1,4 +1,5 @@
 import '@logseq/libs'
+import { esc } from './html'
 import { STATUS_LABEL, StatusConflict } from './status'
 
 /**
@@ -193,10 +194,6 @@ export interface OpenPanelResult {
  *  which case the first sync will bind it). */
 function graphMatches(boundName: string | null, currentName: string | null): boolean {
   return !boundName || boundName === currentName
-}
-
-function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 }
 
 function fmtLastSync(iso: string | null): string {

@@ -312,8 +312,13 @@ KOReader marks a book as Reading as soon as you open it.
 
 With the setting on **Ask me**, the sync panel lists the books after the
 sync. Choose **Keep Logseq's** or **Use KOReader's** for each book or for
-all of them. **Decide later** leaves them for the next sync. Automatic
-syncs don't open the panel; they show a notice instead, once per book.
+all of them. **Decide later** leaves them for the next sync.
+
+After an automatic sync, the same question appears in a small card in the
+bottom-right corner of Logseq, so you can keep typing. Click the status that
+is right, or use one side for all books. If you close the card, it comes
+back only when another book differs, when a status changes, or after you
+restart Logseq. **Sync now** always asks again.
 
 ## Loading in Logseq
 
@@ -430,16 +435,12 @@ an HTTPS pull and needs no permission story. This plugin uses
 the File System Access API, which Chromium drops the read
 permission for on every Logseq restart. To re-grant permission
 the plugin needs to call `requestPermission` *inside a user-
-activation context* (i.e. a click or keypress event). The
-plugin tries to defer the launch sync to the next user
-activation by listening for `pointerdown` / `keydown`, but
-Chromium does not always propagate user activation from the
-plugin's iframe. When that happens the auto-sync silently
-fails; a click on the toolbar icon (always a proper user-
-activation context) re-grants and runs the sync.
-
-The interval setting has the same limitation: a background tick
-fires only when permission is currently granted in this session.
+activation context* (i.e. a click or keypress event). So the
+plugin uses your first click or key press in Logseq: the launch
+sync runs right then, and interval syncs work from then on. In
+Logseq OG that needs no prompt, also for an installed plugin.
+Where it doesn't work, automatic syncs silently fail; open the
+panel and click **Sync now** instead.
 
 ## Build
 

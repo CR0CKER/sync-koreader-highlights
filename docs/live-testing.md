@@ -12,9 +12,9 @@ as a packaged plugin, opens a copy of a test graph, picks a test KOReader
 folder and presses **Sync now**.
 
 The data is made up and lives in
-[`scripts/live-fixture/`](../scripts/live-fixture/README.md): five books
+[`scripts/live-fixture/`](../scripts/live-fixture/README.md): six books
 (a new one, one whose page already exists, a PDF, a punctuation mismatch, a
-stub), ten more for the reading-status cases, and a small graph. No real graph, library or Logseq profile is
+stub, quotes in the title), ten more for the reading-status cases, and a small graph. No real graph, library or Logseq profile is
 read or opened.
 
 ## Requirements
@@ -38,8 +38,8 @@ node scripts/live-sync.mjs --dist dist --out "$RUN/new" --port 9722
 ```
 
 Each run prints the panel's sync log; with the fixture it should report
-4 new books and 12 stubs skipped, plus (since reading-status sync)
-5 statuses updated and 2 to decide. The script waits for Logseq to finish
+5 new books and 12 stubs skipped, plus (since reading-status sync)
+6 statuses updated and 2 to decide. The script waits for Logseq to finish
 indexing the graph before it syncs, because syncing earlier lost writes.
 
 ## Compare
@@ -75,6 +75,23 @@ page should end up with. To test the other conflict choices, pass
 
 `--graph`, `--books` and `--settings` point a run at other data. Use them
 with made-up data only, never a real graph or library.
+
+## Automatic syncs and the conflict card
+
+`live-sync.mjs` only presses **Sync now**. To check the card that automatic
+syncs show, keep its instance running (`LIVE_KEEP=1`) and drive it over
+DevTools:
+
+1. Automatic syncs need a real folder handle. Send `Input.dispatchDragEvent`
+   with the books folder in `files`, take the handle from
+   `getAsFileSystemHandle()` in the `drop` handler, let the plugin iframe's
+   `showDirectoryPicker` return it, and click **Choose KOReader directory…**.
+2. Reload the plugin first (`LSPluginCore.reload(id)`): **Sync now** has
+   already asked about the fixture's two conflicts.
+3. Set `autoSyncIntervalMinutes` to 1 and wait for the card
+   (`[data-injected-ui$="--status-conflicts"]`).
+
+Use a copy of the books folder if you change sidecars to make new conflicts.
 
 ## Debugging
 
